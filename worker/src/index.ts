@@ -101,6 +101,19 @@ app.use('/api/*', async (c, next) => {
 })
 
 app.get('/api/me', (c) => c.json(c.get('staff')))
+
+// Check a staff PIN without changing who is signed in (used to leave customer check-in mode)
+app.post('/api/pin-check', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'local'
+  const since = new Date(Date.now() - WINDOW_MIN * 60_000).toISOString()
+  const fails = await c.env.DB.prepare('SELECT count(*) n FROM login_attempts WHERE ip=? AND at>?').bind(ip, since).first<number>('n')
+  if ((fails ?? 0) >= MAX_FAILS) return bad(`Too many wrong PINs. Try again in ${WINDOW_MIN} minutes.`, 429)
+  const { pin } = await c.req.json<any>()
+  const all = (await c.env.DB.prepare("SELECT pin_hash FROM staff WHERE active=1 AND role!='device' AND pin_hash IS NOT NULL").all<any>()).results
+  for (const s of all) if (validPin(pin) && (await checkPin(pin, s.pin_hash))) return c.json({ ok: true })
+  await c.env.DB.prepare('INSERT INTO login_attempts (ip) VALUES (?)').bind(ip).run()
+  return bad('Wrong PIN', 401)
+})
 app.post('/api/logout', async (c) => {
   const t = getCookie(c, 'lt_session')
   if (t) await c.env.DB.prepare('DELETE FROM sessions WHERE token=?').bind(t).run()
@@ -129,12 +142,14 @@ app.use('/api/settings/*', ownerOnly)
 // ───────── catalogue ─────────
 app.get('/api/catalog', async (c) => {
   const db = c.env.DB
-  const [svc, cat, it] = await db.batch([
+  const [svc, cat, it, care, staff] = await db.batch([
     db.prepare('SELECT * FROM services WHERE active=1 ORDER BY sort'),
     db.prepare('SELECT * FROM categories ORDER BY sort'),
     db.prepare('SELECT * FROM items WHERE active=1 ORDER BY sort'),
+    db.prepare('SELECT * FROM care_options WHERE active=1 ORDER BY sort'),
+    db.prepare("SELECT id,name,role FROM staff WHERE active=1 AND role!='device' ORDER BY id"),
   ])
-  return c.json({ services: svc.results, categories: cat.results, items: it.results })
+  return c.json({ services: svc.results, categories: cat.results, items: it.results, care: care.results, staff: staff.results })
 })
 
 app.patch('/api/items/:id', async (c) => {
@@ -172,12 +187,45 @@ app.post('/api/customers', async (c) => {
   return c.json(r)
 })
 
+app.get('/api/customers/:id', async (c) => {
+  const db = c.env.DB
+  const cu = await db.prepare('SELECT * FROM customers WHERE id=?').bind(c.req.param('id')).first<any>()
+  if (!cu) return bad('Customer not found', 404)
+  const [prefs, rates, recent] = await db.batch([
+    db.prepare('SELECT * FROM customer_prefs WHERE customer_id=?').bind(cu.id),
+    db.prepare('SELECT item_id, price_paise FROM business_prices WHERE business_id=?').bind(cu.business_id ?? -1),
+    db.prepare(`SELECT code,status,total_paise,paid_paise,placed_at FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 5`).bind(cu.id),
+  ])
+  const due = await db.prepare(`SELECT COALESCE(sum(total_paise-paid_paise),0) d FROM orders WHERE customer_id=? AND status!='cancelled'`).bind(cu.id).first<number>('d')
+  return c.json({ ...cu, prefs: prefs.results, rates: rates.results, recent: recent.results, due_paise: due })
+})
+
 app.patch('/api/customers/:id', async (c) => {
   const b = await c.req.json<any>()
   const fields = ['name', 'phone', 'alt_phone', 'address', 'notes', 'business_id', 'needs_review'].filter((k) => k in b)
   if (!fields.length) return bad('Nothing to update')
   await c.env.DB.prepare(`UPDATE customers SET ${fields.map((f) => `${f}=?`).join(',')} WHERE id=?`)
     .bind(...fields.map((f) => b[f]), c.req.param('id')).run()
+  return c.json({ ok: true })
+})
+
+// ───────── customer self check-in (shop iPad) ─────────
+app.post('/api/checkins', async (c) => {
+  const b = await c.req.json<any>()
+  const phone = String(b.phone ?? '').replace(/\D/g, '').replace(/^91(\d{10})$/, '$1')
+  if (!b.name?.trim() || phone.length !== 10) return bad('Please enter your name and a 10-digit mobile number')
+  const existing = await c.env.DB.prepare('SELECT id FROM customers WHERE phone=?').bind(phone).first<number>('id')
+  await c.env.DB.prepare('INSERT INTO self_checkins (name,phone,address,customer_id) VALUES (?,?,?,?)')
+    .bind(b.name.trim().slice(0, 80), phone, String(b.address ?? '').slice(0, 300), existing ?? null).run()
+  return c.json({ ok: true })   // never reveals whether the number already exists
+})
+app.get('/api/checkins', async (c) => {
+  const r = await c.env.DB.prepare(
+    `SELECT * FROM self_checkins WHERE status='waiting' AND at > ? ORDER BY id DESC`).bind(new Date(Date.now() - 3 * 3600e3).toISOString()).all()
+  return c.json(r.results)
+})
+app.post('/api/checkins/:id/dismiss', async (c) => {
+  await c.env.DB.prepare("UPDATE self_checkins SET status='dismissed' WHERE id=?").bind(c.req.param('id')).run()
   return c.json({ ok: true })
 })
 
@@ -217,7 +265,9 @@ app.get('/api/orders/:code', async (c) => {
   return c.json({ ...o, payments: pay.results, events: ev.results, photos: ph.results })
 })
 
-type LineIn = { item_id: number; qty: number; pcs?: number; unit_paise?: number; note?: string }
+type AddonIn = { code: string; qty?: number; qty_mode?: 'manual' | 'pcs' | 'kg' }
+type LineIn = { item_id: number; qty: number; pcs?: number; unit_paise?: number; note?: string
+  care?: string[]; colour?: string; damage?: string; stains?: string; addons?: AddonIn[] }
 
 app.post('/api/orders', async (c) => {
   const db = c.env.DB, me = c.get('staff')
@@ -227,47 +277,76 @@ app.post('/api/orders', async (c) => {
   const lines: LineIn[] = b.items ?? []
   if (!lines.length) return bad('Add at least one item')
 
-  // Prices come from the server's price list, not the browser (owners may override).
+  // Prices always come from the server: business rate card first, then the price list. Owners may override.
   const ids = lines.map((l) => l.item_id)
   const rows = (await db.prepare(
-    `SELECT i.*, s.code AS service_code FROM items i JOIN categories c ON c.id=i.category_id JOIN services s ON s.id=c.service_id
-     WHERE i.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<any>()).results
+    `SELECT i.*, s.code AS service_code, bp.price_paise AS biz_price FROM items i
+     JOIN categories c ON c.id=i.category_id JOIN services s ON s.id=c.service_id
+     LEFT JOIN business_prices bp ON bp.item_id=i.id AND bp.business_id=?
+     WHERE i.id IN (${ids.map(() => '?').join(',')})`).bind(cust.business_id ?? -1, ...ids).all<any>()).results
   const byId = new Map(rows.map((r) => [r.id, r]))
+  const care = new Map(((await db.prepare('SELECT * FROM care_options WHERE active=1').all<any>()).results).map((o) => [o.code, o]))
+  const mult = b.express ? 1.5 : 1
+
+  const addonRows: { line: number | null; code: string; label: string; qty: number; mode: string; unit: number; amount: number }[] = []
+  const addAddon = (line: number | null, a: AddonIn, linePcs: number, lineKg: number) => {
+    const o = care.get(a.code)
+    if (!o || o.kind !== 'addon') throw new Error(`Unknown add-on ${a.code}`)
+    const mode = a.qty_mode ?? o.qty_mode
+    const qty = mode === 'pcs' ? linePcs : mode === 'kg' ? lineKg : Math.max(0.5, Number(a.qty) || 1)
+    const amount = Math.round(o.price_paise * qty)
+    addonRows.push({ line, code: o.code, label: o.label, qty, mode, unit: o.price_paise, amount })
+    return amount
+  }
+
   let subtotal = 0, pcs = 0
-  const prepared = lines.map((l) => {
+  const prepared = lines.map((l, idx) => {
     const it = byId.get(l.item_id)
     if (!it) throw new Error(`Unknown item ${l.item_id}`)
     const qty = Math.max(0.1, Number(l.qty) || 1)
-    const unit = me.role === 'owner' && l.unit_paise != null ? Math.round(l.unit_paise) : it.price_paise
-    const amount = Math.round(unit * qty * (b.express ? 1.5 : 1))
+    const base = it.biz_price ?? it.price_paise
+    const unit = me.role === 'owner' && l.unit_paise != null ? Math.round(l.unit_paise) : base
+    const amount = Math.round(unit * qty * mult)
     const p = Math.max(1, Math.round(l.pcs ?? (it.unit === 'pc' ? qty : 1)))
     subtotal += amount; pcs += p
-    return { it, qty, unit, amount, pcs: p, note: l.note ?? '' }
+    for (const a of l.addons ?? []) subtotal += addAddon(idx, a, p, it.unit === 'kg' ? qty : 0)
+    const careCodes = (l.care ?? []).filter((c) => care.get(c)?.kind === 'care')
+    return { it, qty, unit, amount, pcs: p, note: l.note ?? '', care: careCodes.join(','), colour: l.colour ?? '', damage: l.damage ?? '', stains: l.stains ?? '' }
   })
+  const totalKg = prepared.filter((p) => p.it.unit === 'kg').reduce((a, p) => a + p.qty, 0)
+  for (const a of b.addons ?? []) subtotal += addAddon(null, a, pcs, totalKg)
+
   const discount = Math.min(subtotal, Math.max(0, Math.round(b.discount_paise ?? 0)))
+  if (discount && me.role !== 'owner' && discount > subtotal * 0.2) return bad('Discounts over 20% need an owner')
   const total = subtotal - discount
 
   const n = await db.prepare(`UPDATE counters SET value=value+1 WHERE name='order_code' RETURNING value`).first<number>('value')
   const code = `LT-${n}`
+  const silk = prepared.some((p) => /wet_wash_ok|hand_wash/.test(p.care)) ? 1 : b.silk ? 1 : 0
   const order = await db.prepare(
     `INSERT INTO orders (code,customer_id,customer_name,business_id,status,channel,express,urgent,silk,chem,chem_at,tags,notes,
-       due_at,pcs,bags,hangers,subtotal_paise,discount_paise,discount_label,total_paise,created_by,assigned_to,public_token)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).bind(
+       due_at,pcs,bags,hangers,subtotal_paise,discount_paise,discount_label,total_paise,created_by,assigned_to,public_token,self_checkin_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).bind(
       code, cust.id, cust.name, cust.business_id, b.status === 'pickup' ? 'pickup' : 'received', b.channel ?? 'walk_in',
-      b.express ? 1 : 0, b.urgent ? 1 : 0, b.silk ? 1 : 0, b.chem ? 1 : 0, b.chem ? now() : null,
+      b.express ? 1 : 0, b.urgent ? 1 : 0, silk, b.chem ? 1 : 0, b.chem ? now() : null,
       b.tags ?? '', b.notes ?? '', b.due_at ?? null, pcs, b.bags ?? 0, b.hangers ?? 0,
-      subtotal, discount, b.discount_label ?? '', total, me.id, b.assigned_to ?? null, rand(9)).first<number>('id')
+      subtotal, discount, b.discount_label ?? '', total, me.id, b.assigned_to ?? null, rand(9), b.self_checkin_id ?? null).first<number>('id')
 
-  await db.batch([
-    ...prepared.map((p) => db.prepare(
-      `INSERT INTO order_items (order_id,item_id,service_code,label,qty,pcs,unit,unit_paise,amount_paise,note) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(order, p.it.id, p.it.service_code, p.it.variant ? `${p.it.name} · ${p.it.variant}` : p.it.name,
-        p.qty, p.pcs, p.it.unit, p.unit, p.amount, p.note)),
-    db.prepare('INSERT INTO order_events (order_id,type,detail,staff_id) VALUES (?,?,?,?)')
-      .bind(order, 'created', `${pcs} pcs · ₹${(total / 100).toFixed(2)}`, me.id),
-  ])
+  const itemIds = await db.batch(prepared.map((p) => db.prepare(
+    `INSERT INTO order_items (order_id,item_id,service_code,label,qty,pcs,unit,unit_paise,amount_paise,note,care,colour,damage,stains)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`)
+    .bind(order, p.it.id, p.it.service_code, p.it.variant ? `${p.it.name} · ${p.it.variant}` : p.it.name,
+      p.qty, p.pcs, p.it.unit, p.unit, p.amount, p.note, p.care, p.colour, p.damage, p.stains)))
+  const lineIds = itemIds.map((r: any) => r.results[0].id)
+  const stmts = addonRows.map((a) => db.prepare(
+    'INSERT INTO order_addons (order_id,order_item_id,code,label,qty,qty_mode,unit_paise,amount_paise) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(order, a.line == null ? null : lineIds[a.line], a.code, a.label, a.qty, a.mode, a.unit, a.amount))
+  stmts.push(db.prepare('INSERT INTO order_events (order_id,type,detail,staff_id) VALUES (?,?,?,?)')
+    .bind(order, 'created', `${pcs} pcs · ₹${(total / 100).toFixed(2)}`, me.id))
+  if (b.self_checkin_id) stmts.push(db.prepare("UPDATE self_checkins SET status='used', customer_id=? WHERE id=?").bind(cust.id, b.self_checkin_id))
+  await db.batch(stmts)
   if (b.payment?.amount_paise > 0) await addPayment(db, order!, cust.id, b.payment, me.id)
-  return c.json({ code })
+  return c.json({ code, total_paise: total, public_token: undefined })
 })
 
 const STATUS = ['pickup', 'received', 'in_process', 'ready', 'delivered', 'cancelled']
@@ -303,13 +382,16 @@ app.patch('/api/orders/:code', async (c) => {
 const MODES = ['gpay', 'vyapaar', 'cash', 'card', 'phonepe', 'paytm', 'other']
 async function addPayment(db: D1Database, orderId: number, customerId: number, p: any, staffId: number) {
   if (!MODES.includes(p.mode)) throw new Error('Unknown payment mode')
-  const amt = Math.round(p.amount_paise)
+  const amt = Math.round(p.amount_paise)               // goes against the bill
+  const extra = Math.max(0, Math.round(p.extra_paise ?? 0))  // "keep the change"
+  const tendered = p.tendered_paise != null ? Math.round(p.tendered_paise) : null
+  const change = tendered != null ? Math.max(0, tendered - amt - extra) : 0
   await db.batch([
-    db.prepare('INSERT INTO payments (order_id,customer_id,amount_paise,mode,ref,taken_by) VALUES (?,?,?,?,?,?)')
-      .bind(orderId, customerId, amt, p.mode, p.ref ?? '', staffId),
+    db.prepare('INSERT INTO payments (order_id,customer_id,amount_paise,mode,ref,tendered_paise,change_paise,extra_paise,taken_by) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(orderId, customerId, amt, p.mode, p.ref ?? '', tendered, change, extra, staffId),
     db.prepare('UPDATE orders SET paid_paise=paid_paise+? WHERE id=?').bind(amt, orderId),
     db.prepare('INSERT INTO order_events (order_id,type,detail,staff_id) VALUES (?,?,?,?)')
-      .bind(orderId, 'payment', `₹${(amt / 100).toFixed(2)} via ${p.mode}`, staffId),
+      .bind(orderId, 'payment', `₹${(amt / 100).toFixed(2)} via ${p.mode}${extra ? ` (+₹${(extra / 100).toFixed(2)} extra)` : ''}${change ? ` · change ₹${(change / 100).toFixed(2)}` : ''}`, staffId),
   ])
 }
 
