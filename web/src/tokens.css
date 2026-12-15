@@ -1,0 +1,9 @@
+/* Laundry Town — app tokens. Source of truth: the "Laundry Town" design system (tokens.json). */
+:root{
+  --floor:#EDF0F3; --tag:#FFFFFF; --manila:#F3E3B3; --ink:#16212E; --muted:#5A6675; --rule:#C9D0D8;
+  --ujala:#4136C2; --overdue:#B3261E; --today:#8A5000; --ready:#1B6E45; --silk:#A8205F; --chem:#0B6B73;
+  --font-tag:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --font-text:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --space-1:6px; --space-2:12px; --space-3:20px; --space-4:32px;
+  --radius-tag:4px; --radius-control:12px; --radius-pill:999px; --touch-min:56px;
+}
