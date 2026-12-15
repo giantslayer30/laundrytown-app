@@ -239,6 +239,33 @@ CREATE TABLE IF NOT EXISTS trips (
 );
 CREATE INDEX IF NOT EXISTS idx_trips_when ON trips(status, scheduled_at);
 
+-- Special per-piece rates for a business (overrides the normal price list)
+CREATE TABLE IF NOT EXISTS business_prices (
+  business_id  INTEGER NOT NULL REFERENCES businesses(id),
+  item_id      INTEGER NOT NULL REFERENCES items(id),
+  price_paise  INTEGER NOT NULL,
+  PRIMARY KEY (business_id, item_id)
+);
+
+-- Item packages for quick batch entry ("Room set": bedsheet + 2 pillow covers + 2 bath towels)
+CREATE TABLE IF NOT EXISTS packages (
+  id           INTEGER PRIMARY KEY,
+  business_id  INTEGER REFERENCES businesses(id),   -- NULL = available to everyone
+  name         TEXT NOT NULL,
+  sort         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS package_items (
+  package_id  INTEGER NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+  item_id     INTEGER NOT NULL REFERENCES items(id),
+  qty         INTEGER NOT NULL DEFAULT 1
+);
+
+-- Shop details printed on invoices (bank, UPI, GSTIN, address). Typed in by owners in Settings.
+CREATE TABLE IF NOT EXISTS settings (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
+
 -- ───────────── Business monthly invoices ─────────────
 CREATE TABLE IF NOT EXISTS invoices (
   id            INTEGER PRIMARY KEY,

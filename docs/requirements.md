@@ -8,3 +8,6 @@
 5. **Bag tags** — one tag per bag: "LT-461 · 1/3", customer name, rack.
 6. **Partial delivery** — hold back specific items (e.g. tear → darning?). Rest delivered and settled; held items stay open. Add-on work (darning, dyeing) becomes a linked order billed separately (LT-461 → LT-461-A).
 7. **Customer standing instructions** — e.g. Sarvesh: always sanitize wash; another customer: hard starch on shirts. Auto-applied to new orders, removable per order.
+8. **Business batch orders** — per-piece only (no per kg), special bulk rates per business (business_prices override the normal list). Packages (e.g. bedsheet set) add several items at once; counts editable.
+9. **Batch invoice** — for a period (Roopa: monthly, paid on the 15th): itemised by item, NOT by date — item, total count, rate, amount; grand total; previous dues/payments; Laundry Town letterhead; bank details + UPI QR from Settings. Downloadable PDF / printable.
+10. Work is shared with a partner laundry shop but billed in Laundry Town's name (open question: track the split?).
