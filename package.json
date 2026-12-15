@@ -6,7 +6,7 @@
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "dev": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler d1 migrations apply laundrytown --remote && wrangler deploy",
     "db:schema:local": "wrangler d1 execute laundrytown --local --file=db/schema.sql",
     "db:seed:local": "wrangler d1 execute laundrytown --local --file=db/seed.sql",
     "db:schema": "wrangler d1 execute laundrytown --remote --file=db/schema.sql",

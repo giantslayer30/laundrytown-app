@@ -5,3 +5,4 @@ dist
 data/*.csv
 data/*.txt
 db/seed.sql
+db/private_seed.sql
