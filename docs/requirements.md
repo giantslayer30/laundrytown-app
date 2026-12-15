@@ -16,6 +16,6 @@
 13. **Sanitise wash = ₹60 for everyone** (one price; old ₹30/pc and ₹20/kg rates switched off). Every add-on has a **multiplier** (× 1, × 2, × 3 or typed) for bigger loads; qty stored on order_addons.qty.
 14. **Add-on multiplier mode is selectable**: Manual (× typed), Per piece (× the item's pieces), Per kg (× weight). Each add-on has a default; staff can switch per order.
 15. **"Credit" = card payment** → payment mode `card` (Fabklean's 22 "Credit" payments imported as card).
-16. **Printers**: TSC (taffeta roll → bag/garment tags, TSPL) and Posiflow (thermal receipts, ESC/POS). Exact models/paper widths to confirm.
+16. **Printers**: TSC **TE244** (taffeta roll → bag/garment tags; TSPL-EZD; USB) and Posiflow **PSF KP 206** (thermal receipts, ESC/POS; paper width 58/80mm to confirm). Plan: a small **print bridge** on the shop computer the printers are plugged into — it pulls print jobs from the app over the internet (outbound only) and sends them to the USB printers, so the iPad, phones and laptop can all print.
 17. **Hotel Roopa billing**: calendar month (1st–30th/31st), paid on the 15th of next month. Owner-only info.
 18. **Roles — money is owner-only.** Staff never see revenue, month-wise totals, business billing/invoices, reports or settings (Fabklean shows these to everyone — fix). Staff see only: the bill of the order in front of them and their own collections today (for cash-up).
