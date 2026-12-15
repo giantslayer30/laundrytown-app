@@ -118,6 +118,14 @@ app.post('/api/staff/:id/pin', async (c) => {
   return c.json({ ok: true })
 })
 
+// Owners only: money overviews, business billing, reports, settings.
+// Staff see the bill of the order in front of them and their own collections for cash-up — nothing more.
+const ownerOnly = async (c: any, next: any) => (c.get('staff').role === 'owner' ? next() : bad('Owners only', 403))
+app.use('/api/reports/*', ownerOnly)
+app.use('/api/invoices/*', ownerOnly)
+app.use('/api/businesses/*', ownerOnly)
+app.use('/api/settings/*', ownerOnly)
+
 // ───────── catalogue ─────────
 app.get('/api/catalog', async (c) => {
   const db = c.env.DB
@@ -292,7 +300,7 @@ app.patch('/api/orders/:code', async (c) => {
   return c.json({ ok: true })
 })
 
-const MODES = ['gpay', 'vyapaar', 'cash', 'phonepe', 'paytm', 'credit', 'other']
+const MODES = ['gpay', 'vyapaar', 'cash', 'card', 'phonepe', 'paytm', 'other']
 async function addPayment(db: D1Database, orderId: number, customerId: number, p: any, staffId: number) {
   if (!MODES.includes(p.mode)) throw new Error('Unknown payment mode')
   const amt = Math.round(p.amount_paise)
@@ -316,15 +324,21 @@ app.post('/api/orders/:code/payments', async (c) => {
 
 // ───────── today's numbers ─────────
 app.get('/api/summary', async (c) => {
+  const me = c.get('staff')
   const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10) // IST date
   const start = new Date(`${day}T00:00:00+05:30`).toISOString()
   const db = c.env.DB
+  if (me.role !== 'owner') {
+    // Staff: only what they personally collected today, for cash-up.
+    const mine = await db.prepare('SELECT mode, sum(amount_paise) t, sum(extra_paise) extra FROM payments WHERE at>=? AND taken_by=? GROUP BY mode').bind(start, me.id).all()
+    return c.json({ date: day, scope: 'mine', payments: mine.results })
+  }
   const [orders, pay, due] = await db.batch([
     db.prepare('SELECT count(*) n, COALESCE(sum(total_paise),0) t FROM orders WHERE placed_at>=? AND legacy=0').bind(start),
-    db.prepare('SELECT mode, sum(amount_paise) t FROM payments WHERE at>=? GROUP BY mode').bind(start),
+    db.prepare('SELECT mode, sum(amount_paise) t, sum(extra_paise) extra FROM payments WHERE at>=? GROUP BY mode').bind(start),
     db.prepare(`SELECT COALESCE(sum(total_paise-paid_paise),0) t FROM orders WHERE status!='cancelled' AND business_id IS NULL`),
   ])
-  return c.json({ date: day, orders: orders.results[0], payments: pay.results, walkin_due_paise: (due.results[0] as any).t })
+  return c.json({ date: day, scope: 'shop', orders: orders.results[0], payments: pay.results, walkin_due_paise: (due.results[0] as any).t })
 })
 
 app.onError((err, c) => {

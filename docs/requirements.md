@@ -14,3 +14,8 @@
 11. **Upcharges (add-ons)** — imported from Fabklean (15): starch ₹10/pc, saree starch ₹20, hard starch ₹50, hanger packaging ₹10, sanitise ₹30/pc or ₹20/kg, expert stain ₹49, heavy stain ₹89, soiled heavy stain ₹120, deodoriser ₹49, fragrance ₹20/order, leather polish ₹99 pair/₹149 bag, trim detailing ₹49, shoe stitch ₹75. Per item, per kg or per order; customer prefs auto-add them.
 12. **Per-piece notes at intake** — colour, damage (protects the shop), stains — as in Fabklean's item-notes screen.
 13. **Sanitise wash = ₹60 for everyone** (one price; old ₹30/pc and ₹20/kg rates switched off). Every add-on has a **multiplier** (× 1, × 2, × 3 or typed) for bigger loads; qty stored on order_addons.qty.
+14. **Add-on multiplier mode is selectable**: Manual (× typed), Per piece (× the item's pieces), Per kg (× weight). Each add-on has a default; staff can switch per order.
+15. **"Credit" = card payment** → payment mode `card` (Fabklean's 22 "Credit" payments imported as card).
+16. **Printers**: TSC (taffeta roll → bag/garment tags, TSPL) and Posiflow (thermal receipts, ESC/POS). Exact models/paper widths to confirm.
+17. **Hotel Roopa billing**: calendar month (1st–30th/31st), paid on the 15th of next month. Owner-only info.
+18. **Roles — money is owner-only.** Staff never see revenue, month-wise totals, business billing/invoices, reports or settings (Fabklean shows these to everyone — fix). Staff see only: the bill of the order in front of them and their own collections today (for cash-up).

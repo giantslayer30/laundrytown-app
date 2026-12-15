@@ -111,7 +111,7 @@ for i, c in enumerate(customers, 1):
         f"({i},{q(c['name'])},{q(c['phone'] or None)},{q(c['notes'])},{q(c['business'])},{q(c['source'])},{q(c['review'])},{q(c['fid'])});")
 
 # ── Legacy orders (totals only; Fabklean's export has no item lines) ──
-MODE = {"googlepay": "gpay", "google": "gpay", "cash": "cash", "credit": "credit",
+MODE = {"googlepay": "gpay", "google": "gpay", "cash": "cash", "credit": "card",
         "phonepay": "phonepe", "paytm": "paytm"}
 with open(DATA / "orders_raw.csv") as f:
     rows = list(csv.DictReader(list(f)[1:]))
@@ -182,7 +182,8 @@ CARE = [  # code, label, hint, price_inr, kind, per, services, active
 ]
 with open(OUT, "a") as f:
     for i, (code, label, hint, rs, kind, per, svcs, active) in enumerate(CARE, 1):
-        f.write("INSERT INTO care_options (code,label,hint,price_paise,kind,per,services,active,sort) VALUES (%s);\n"
-                % ",".join(q(v) for v in (code, label, hint, rs * 100, kind, per, svcs, active, i)))
+        qm = {"item": "pcs", "kg": "kg", "order": "manual"}[per]   # default multiplier; staff can switch per order
+        f.write("INSERT INTO care_options (code,label,hint,price_paise,kind,per,qty_mode,services,active,sort) VALUES (%s);\n"
+                % ",".join(q(v) for v in (code, label, hint, rs * 100, kind, per, qm, svcs, active, i)))
     f.write("INSERT INTO customer_prefs (customer_id,care,note) SELECT id,'sanitize','From Fabklean tag' FROM customers WHERE notes LIKE '%anitize%';\n")
 print(f"care/addons={len(CARE)}")

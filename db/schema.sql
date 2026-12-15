@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS care_options (
   price_paise INTEGER NOT NULL DEFAULT 0,   -- 0 = free
   kind        TEXT NOT NULL DEFAULT 'care' CHECK (kind IN ('care','addon')),  -- care = instruction (free), addon = upcharge
   per         TEXT NOT NULL DEFAULT 'item' CHECK (per IN ('item','kg','order')),
+  qty_mode    TEXT NOT NULL DEFAULT 'manual' CHECK (qty_mode IN ('manual','pcs','kg')),  -- default multiplier
   services    TEXT NOT NULL DEFAULT '',     -- limit to service codes, e.g. 'SC' for shoe stitch; '' = all
   active      INTEGER NOT NULL DEFAULT 1,
   sort        INTEGER NOT NULL DEFAULT 0
@@ -198,7 +199,7 @@ CREATE TABLE IF NOT EXISTS payments (
   invoice_id  INTEGER,
   customer_id INTEGER REFERENCES customers(id),
   amount_paise INTEGER NOT NULL,
-  mode        TEXT NOT NULL CHECK (mode IN ('gpay','vyapaar','cash','phonepe','paytm','credit','other')),
+  mode        TEXT NOT NULL CHECK (mode IN ('gpay','vyapaar','cash','card','phonepe','paytm','other')),
   ref         TEXT NOT NULL DEFAULT '',
   tendered_paise INTEGER,                    -- cash handed over (e.g. ₹500 note)
   change_paise   INTEGER NOT NULL DEFAULT 0, -- change given back
@@ -226,6 +227,7 @@ CREATE TABLE IF NOT EXISTS order_addons (
   code          TEXT NOT NULL,
   label         TEXT NOT NULL,
   qty           REAL NOT NULL DEFAULT 1,
+  qty_mode      TEXT NOT NULL DEFAULT 'manual' CHECK (qty_mode IN ('manual','pcs','kg')),  -- × typed, × pieces, × kg
   unit_paise    INTEGER NOT NULL,
   amount_paise  INTEGER NOT NULL
 );
