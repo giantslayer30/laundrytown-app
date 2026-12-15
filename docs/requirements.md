@@ -13,3 +13,4 @@
 10. Work is shared with a partner laundry shop but billed in Laundry Town's name (open question: track the split?).
 11. **Upcharges (add-ons)** — imported from Fabklean (15): starch ₹10/pc, saree starch ₹20, hard starch ₹50, hanger packaging ₹10, sanitise ₹30/pc or ₹20/kg, expert stain ₹49, heavy stain ₹89, soiled heavy stain ₹120, deodoriser ₹49, fragrance ₹20/order, leather polish ₹99 pair/₹149 bag, trim detailing ₹49, shoe stitch ₹75. Per item, per kg or per order; customer prefs auto-add them.
 12. **Per-piece notes at intake** — colour, damage (protects the shop), stains — as in Fabklean's item-notes screen.
+13. **Sanitise wash = ₹60 for everyone** (one price; old ₹30/pc and ₹20/kg rates switched off). Every add-on has a **multiplier** (× 1, × 2, × 3 or typed) for bigger loads; qty stored on order_addons.qty.
