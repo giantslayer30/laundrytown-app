@@ -158,17 +158,31 @@ print(f"items={items} customers={len(customers)} flagged={len(flagged)} legacy_o
 for c in flagged:
     print(f"  review: {c['name']} ({c['phone']}): {c['review']}")
 
-# ── Care options (appended) ──
-extra = [
-  ("wet_wash_ok", "Wet wash OK", "Silk/delicate, no colour bleed", 0, "item", 1, 1),
-  ("bleed_risk", "Colour bleed risk", "Wash alone / dry clean", 0, "item", 1, 2),
-  ("hand_wash", "Hand wash only", "Heavy handwork, zari, delicate net", 0, "item", 1, 3),
-  ("hard_starch", "Hard starch", "", 0, "item", 1, 4),
-  ("sanitize", "Sanitize wash", "", 0, "order", 1, 5),
-  ("mto", "MTO dip", "Needs hydro extractor — switch on when available", 0, "item", 0, 6),
+# ── Care instructions (free) and add-ons (upcharges, from Fabklean) ──
+CARE = [  # code, label, hint, price_inr, kind, per, services, active
+  ("wet_wash_ok", "Wet wash OK", "Silk/delicate, no colour bleed", 0, "care", "item", "", 1),
+  ("bleed_risk", "Colour bleed risk", "Wash alone or dry clean", 0, "care", "item", "", 1),
+  ("hand_wash", "Hand wash only", "Heavy handwork, zari, delicate net", 0, "care", "item", "", 1),
+  ("mto", "MTO dip", "Switch on once the hydro extractor arrives", 0, "care", "item", "", 0),
+  ("starch", "Starch", "Formal shirts, cotton kurtas", 10, "addon", "item", "", 1),
+  ("starch_saree", "Starch (saree)", "", 20, "addon", "item", "", 1),
+  ("hard_starch", "Hard starch", "Extra / heavy linen starch", 50, "addon", "item", "", 1),
+  ("hanger_pack", "Hanger packaging", "Any pressed garment", 10, "addon", "item", "", 1),
+  ("sanitize", "Sanitise wash", "Per piece", 30, "addon", "item", "", 1),
+  ("sanitize_kg", "Sanitise wash (per kg)", "Bed linen, bath towels", 20, "addon", "kg", "", 1),
+  ("stain_expert", "Expert stain treatment", "Per garment", 49, "addon", "item", "", 1),
+  ("stain_heavy", "Heavy stain treatment", "", 89, "addon", "item", "", 1),
+  ("stain_soiled", "Soiled cloth heavy stain", "", 120, "addon", "item", "", 1),
+  ("deodorizer", "Anti-microbial deodoriser", "Per item", 49, "addon", "item", "", 1),
+  ("fragrance", "Premium fragrance boost", "Per order", 20, "addon", "order", "", 1),
+  ("leather_pair", "Leather polish & condition (pair)", "", 99, "addon", "item", "SC", 1),
+  ("leather_bag", "Leather polish & condition (bag)", "", 149, "addon", "item", "BC", 1),
+  ("trim_detail", "Trim cleaning & detailing", "", 49, "addon", "item", "", 1),
+  ("shoe_stitch", "Shoe stitch work", "", 75, "addon", "item", "SC", 1),
 ]
 with open(OUT, "a") as f:
-    for c in extra:
-        f.write("INSERT INTO care_options (code,label,hint,price_paise,per,active,sort) VALUES (%s);\n" % ",".join(q(v) for v in c))
+    for i, (code, label, hint, rs, kind, per, svcs, active) in enumerate(CARE, 1):
+        f.write("INSERT INTO care_options (code,label,hint,price_paise,kind,per,services,active,sort) VALUES (%s);\n"
+                % ",".join(q(v) for v in (code, label, hint, rs * 100, kind, per, svcs, active, i)))
     f.write("INSERT INTO customer_prefs (customer_id,care,note) SELECT id,'sanitize','From Fabklean tag' FROM customers WHERE notes LIKE '%anitize%';\n")
-print("care options + prefs added")
+print(f"care/addons={len(CARE)}")

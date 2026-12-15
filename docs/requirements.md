@@ -11,3 +11,5 @@
 8. **Business batch orders** — per-piece only (no per kg), special bulk rates per business (business_prices override the normal list). Packages (e.g. bedsheet set) add several items at once; counts editable.
 9. **Batch invoice** — for a period (Roopa: monthly, paid on the 15th): itemised by item, NOT by date — item, total count, rate, amount; grand total; previous dues/payments; Laundry Town letterhead; bank details + UPI QR from Settings. Downloadable PDF / printable.
 10. Work is shared with a partner laundry shop but billed in Laundry Town's name (open question: track the split?).
+11. **Upcharges (add-ons)** — imported from Fabklean (15): starch ₹10/pc, saree starch ₹20, hard starch ₹50, hanger packaging ₹10, sanitise ₹30/pc or ₹20/kg, expert stain ₹49, heavy stain ₹89, soiled heavy stain ₹120, deodoriser ₹49, fragrance ₹20/order, leather polish ₹99 pair/₹149 bag, trim detailing ₹49, shoe stitch ₹75. Per item, per kg or per order; customer prefs auto-add them.
+12. **Per-piece notes at intake** — colour, damage (protects the shop), stains — as in Fabklean's item-notes screen.

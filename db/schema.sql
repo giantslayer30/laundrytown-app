@@ -96,7 +96,9 @@ CREATE TABLE IF NOT EXISTS care_options (
   label       TEXT NOT NULL,
   hint        TEXT NOT NULL DEFAULT '',
   price_paise INTEGER NOT NULL DEFAULT 0,   -- 0 = free
-  per         TEXT NOT NULL DEFAULT 'item' CHECK (per IN ('item','order')),
+  kind        TEXT NOT NULL DEFAULT 'care' CHECK (kind IN ('care','addon')),  -- care = instruction (free), addon = upcharge
+  per         TEXT NOT NULL DEFAULT 'item' CHECK (per IN ('item','kg','order')),
+  services    TEXT NOT NULL DEFAULT '',     -- limit to service codes, e.g. 'SC' for shoe stitch; '' = all
   active      INTEGER NOT NULL DEFAULT 1,
   sort        INTEGER NOT NULL DEFAULT 0
 );
@@ -182,7 +184,10 @@ CREATE TABLE IF NOT EXISTS order_items (
   note         TEXT NOT NULL DEFAULT '',
   care         TEXT NOT NULL DEFAULT '',          -- comma list of care codes: hand_wash, bleed_risk, hard_starch, sanitize, mto
   state        TEXT NOT NULL DEFAULT 'with_us' CHECK (state IN ('with_us','held','delivered')),
-  held_reason  TEXT NOT NULL DEFAULT '',          -- e.g. "tear — customer deciding on darning"
+  held_reason  TEXT NOT NULL DEFAULT '',
+  colour       TEXT NOT NULL DEFAULT '',          -- per-piece notes, as at the counter today
+  damage       TEXT NOT NULL DEFAULT '',          -- e.g. "tear near collar" — protects the shop
+  stains       TEXT NOT NULL DEFAULT '',          -- e.g. "tear — customer deciding on darning"
   delivered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
@@ -211,6 +216,18 @@ CREATE TABLE IF NOT EXISTS order_photos (
   caption    TEXT NOT NULL DEFAULT '',
   taken_by   INTEGER REFERENCES staff(id),
   at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+
+-- Upcharges applied to an order (per item line, per kg, or per order)
+CREATE TABLE IF NOT EXISTS order_addons (
+  id            INTEGER PRIMARY KEY,
+  order_id      INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  order_item_id INTEGER REFERENCES order_items(id) ON DELETE CASCADE,  -- NULL = whole order
+  code          TEXT NOT NULL,
+  label         TEXT NOT NULL,
+  qty           REAL NOT NULL DEFAULT 1,
+  unit_paise    INTEGER NOT NULL,
+  amount_paise  INTEGER NOT NULL
 );
 
 -- Every change to an order, so you can see who did what ("Logs" in Fabklean)
