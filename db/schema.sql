@@ -1,0 +1,203 @@
+-- Laundry Town — database schema (Cloudflare D1 / SQLite)
+-- Money is stored in paise (integer). ₹12.50 = 1250.
+-- Times are stored as ISO strings in UTC.
+
+PRAGMA foreign_keys = ON;
+
+-- ───────────── People who use the app ─────────────
+CREATE TABLE IF NOT EXISTS staff (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  role        TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner','staff','device')),
+  pin_hash    TEXT,                       -- salted SHA-256 of 4–6 digit PIN
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token       TEXT PRIMARY KEY,
+  staff_id    INTEGER NOT NULL REFERENCES staff(id),
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  expires_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip          TEXT NOT NULL,
+  at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(ip, at);
+
+-- ───────────── Price list ─────────────
+CREATE TABLE IF NOT EXISTS services (           -- DRY CLEAN, STEAM IRON, …
+  id      INTEGER PRIMARY KEY,
+  code    TEXT NOT NULL UNIQUE,                 -- DC, SI, HC, BC, LL, SC, R, HB, PG
+  name    TEXT NOT NULL,
+  board_lane TEXT NOT NULL DEFAULT 'wash',      -- which lane on the work board
+  sort    INTEGER NOT NULL DEFAULT 0,
+  active  INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS categories (         -- Womens wear, Mens Wear, …
+  id          INTEGER PRIMARY KEY,
+  service_id  INTEGER NOT NULL REFERENCES services(id),
+  name        TEXT NOT NULL,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS items (
+  id           INTEGER PRIMARY KEY,
+  category_id  INTEGER NOT NULL REFERENCES categories(id),
+  name         TEXT NOT NULL,                   -- Saree
+  variant      TEXT NOT NULL DEFAULT '',        -- Silk / Designer / '' for none
+  price_paise  INTEGER NOT NULL,
+  unit         TEXT NOT NULL DEFAULT 'pc' CHECK (unit IN ('pc','kg','sqft','set')),
+  sort         INTEGER NOT NULL DEFAULT 0,
+  active       INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_items_cat ON items(category_id);
+
+-- ───────────── Customers ─────────────
+CREATE TABLE IF NOT EXISTS businesses (          -- Hotel Roopa, Velora PG, …
+  id           INTEGER PRIMARY KEY,
+  name         TEXT NOT NULL,
+  billing_day  INTEGER NOT NULL DEFAULT 15,      -- invoice day of month
+  notes        TEXT NOT NULL DEFAULT '',
+  active       INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id           INTEGER PRIMARY KEY,
+  name         TEXT NOT NULL,
+  phone        TEXT,                             -- normalised 10-digit where possible
+  alt_phone    TEXT,
+  address      TEXT NOT NULL DEFAULT '',
+  notes        TEXT NOT NULL DEFAULT '',         -- e.g. "Sanitize wash", "watch shop uncle"
+  business_id  INTEGER REFERENCES businesses(id),
+  source       TEXT NOT NULL DEFAULT 'store',
+  needs_review TEXT NOT NULL DEFAULT '',         -- why this row should be checked
+  fabklean_id  TEXT,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name COLLATE NOCASE);
+
+-- ───────────── Orders ─────────────
+CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id             INTEGER PRIMARY KEY,
+  code           TEXT NOT NULL UNIQUE,           -- LT-461
+  customer_id    INTEGER REFERENCES customers(id),
+  customer_name  TEXT NOT NULL,                  -- snapshot (legacy orders may not link)
+  business_id    INTEGER REFERENCES businesses(id),
+  status         TEXT NOT NULL DEFAULT 'received'
+                 CHECK (status IN ('pickup','received','in_process','ready','delivered','cancelled')),
+  channel        TEXT NOT NULL DEFAULT 'walk_in'
+                 CHECK (channel IN ('walk_in','pickup','delivery','pickup_delivery')),
+  express        INTEGER NOT NULL DEFAULT 0,
+  urgent         INTEGER NOT NULL DEFAULT 0,
+  silk           INTEGER NOT NULL DEFAULT 0,     -- delicate handling
+  chem           INTEGER NOT NULL DEFAULT 0,     -- dipped in chemical
+  chem_at        TEXT,
+  chem_note      TEXT NOT NULL DEFAULT '',
+  tags           TEXT NOT NULL DEFAULT '',       -- comma list: heavy, fabric, …
+  notes          TEXT NOT NULL DEFAULT '',
+  placed_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  due_at         TEXT,
+  ready_at       TEXT,
+  delivered_at   TEXT,
+  pcs            INTEGER NOT NULL DEFAULT 0,
+  bags           INTEGER NOT NULL DEFAULT 0,
+  hangers        INTEGER NOT NULL DEFAULT 0,
+  subtotal_paise INTEGER NOT NULL DEFAULT 0,
+  discount_paise INTEGER NOT NULL DEFAULT 0,
+  discount_label TEXT NOT NULL DEFAULT '',
+  total_paise    INTEGER NOT NULL DEFAULT 0,
+  paid_paise     INTEGER NOT NULL DEFAULT 0,
+  created_by     INTEGER REFERENCES staff(id),
+  assigned_to    INTEGER REFERENCES staff(id),
+  public_token   TEXT UNIQUE,                    -- for the customer status link
+  legacy         INTEGER NOT NULL DEFAULT 0,     -- imported from Fabklean
+  invoice_id     INTEGER                         -- business monthly invoice
+);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_business ON orders(business_id, placed_at);
+CREATE INDEX IF NOT EXISTS idx_orders_placed ON orders(placed_at);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id           INTEGER PRIMARY KEY,
+  order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  item_id      INTEGER REFERENCES items(id),
+  service_code TEXT NOT NULL,                    -- snapshot, so price-list edits don't change old orders
+  label        TEXT NOT NULL,                    -- "Saree · Silk"
+  qty          REAL NOT NULL DEFAULT 1,          -- pieces, or kg for per-kg items
+  pcs          INTEGER NOT NULL DEFAULT 1,       -- physical pieces counted
+  unit         TEXT NOT NULL DEFAULT 'pc',
+  unit_paise   INTEGER NOT NULL,
+  amount_paise INTEGER NOT NULL,
+  note         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id          INTEGER PRIMARY KEY,
+  order_id    INTEGER REFERENCES orders(id),
+  invoice_id  INTEGER,
+  customer_id INTEGER REFERENCES customers(id),
+  amount_paise INTEGER NOT NULL,
+  mode        TEXT NOT NULL CHECK (mode IN ('gpay','vyapaar','cash','phonepe','paytm','credit','other')),
+  ref         TEXT NOT NULL DEFAULT '',
+  taken_by    INTEGER REFERENCES staff(id),
+  at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_at ON payments(at);
+
+CREATE TABLE IF NOT EXISTS order_photos (
+  id         INTEGER PRIMARY KEY,
+  order_id   INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  r2_key     TEXT NOT NULL,
+  caption    TEXT NOT NULL DEFAULT '',
+  taken_by   INTEGER REFERENCES staff(id),
+  at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+
+-- Every change to an order, so you can see who did what ("Logs" in Fabklean)
+CREATE TABLE IF NOT EXISTS order_events (
+  id        INTEGER PRIMARY KEY,
+  order_id  INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  type      TEXT NOT NULL,                       -- created, status, payment, edit, flag, photo, message
+  detail    TEXT NOT NULL DEFAULT '',
+  staff_id  INTEGER REFERENCES staff(id),
+  at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_events_order ON order_events(order_id);
+
+-- ───────────── Pickups & deliveries ─────────────
+CREATE TABLE IF NOT EXISTS trips (
+  id           INTEGER PRIMARY KEY,
+  kind         TEXT NOT NULL CHECK (kind IN ('pickup','delivery')),
+  customer_id  INTEGER REFERENCES customers(id),
+  order_id     INTEGER REFERENCES orders(id),
+  address      TEXT NOT NULL DEFAULT '',
+  scheduled_at TEXT NOT NULL,
+  assigned_to  INTEGER REFERENCES staff(id),
+  status       TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','done','missed','cancelled')),
+  notes        TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_trips_when ON trips(status, scheduled_at);
+
+-- ───────────── Business monthly invoices ─────────────
+CREATE TABLE IF NOT EXISTS invoices (
+  id            INTEGER PRIMARY KEY,
+  code          TEXT NOT NULL UNIQUE,            -- INV-B-2026-12-ROOPA
+  business_id   INTEGER NOT NULL REFERENCES businesses(id),
+  period_start  TEXT NOT NULL,
+  period_end    TEXT NOT NULL,
+  total_paise   INTEGER NOT NULL DEFAULT 0,
+  paid_paise    INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','paid','void')),
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);

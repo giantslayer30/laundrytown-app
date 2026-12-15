@@ -1,0 +1,7 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+data/*.csv
+data/*.txt
+db/seed.sql
