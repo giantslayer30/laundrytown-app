@@ -81,6 +81,46 @@ CREATE TABLE IF NOT EXISTS customers (
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name COLLATE NOCASE);
 
+-- ───────────── Racks (where finished orders wait) ─────────────
+CREATE TABLE IF NOT EXISTS racks (
+  id      INTEGER PRIMARY KEY,
+  code    TEXT NOT NULL UNIQUE,      -- what's printed on the rack label: A1, B3, FLOOR
+  name    TEXT NOT NULL DEFAULT '',  -- plain description: "Left wall, top shelf"
+  sort    INTEGER NOT NULL DEFAULT 0,
+  active  INTEGER NOT NULL DEFAULT 1
+);
+
+-- ───────────── Care instructions (switchable, e.g. MTO only once there's a hydro extractor) ─────────────
+CREATE TABLE IF NOT EXISTS care_options (
+  code        TEXT PRIMARY KEY,
+  label       TEXT NOT NULL,
+  hint        TEXT NOT NULL DEFAULT '',
+  price_paise INTEGER NOT NULL DEFAULT 0,   -- 0 = free
+  per         TEXT NOT NULL DEFAULT 'item' CHECK (per IN ('item','order')),
+  active      INTEGER NOT NULL DEFAULT 1,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+-- Customer standing instructions ("always sanitize", "hard starch on shirts")
+CREATE TABLE IF NOT EXISTS customer_prefs (
+  id           INTEGER PRIMARY KEY,
+  customer_id  INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  care         TEXT NOT NULL,              -- care_options.code
+  applies_to   TEXT NOT NULL DEFAULT '',   -- '' = whole order; else item name match, e.g. "Shirt"
+  note         TEXT NOT NULL DEFAULT ''
+);
+
+-- Customer typing their own details on the shop iPad
+CREATE TABLE IF NOT EXISTS self_checkins (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  phone       TEXT NOT NULL,
+  address     TEXT NOT NULL DEFAULT '',
+  customer_id INTEGER REFERENCES customers(id),
+  status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','used','dismissed')),
+  at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+
 -- ───────────── Orders ─────────────
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 
@@ -118,7 +158,10 @@ CREATE TABLE IF NOT EXISTS orders (
   assigned_to    INTEGER REFERENCES staff(id),
   public_token   TEXT UNIQUE,                    -- for the customer status link
   legacy         INTEGER NOT NULL DEFAULT 0,     -- imported from Fabklean
-  invoice_id     INTEGER                         -- business monthly invoice
+  invoice_id     INTEGER,                        -- business monthly invoice
+  rack_id        INTEGER REFERENCES racks(id),   -- where the finished order is kept
+  parent_id      INTEGER REFERENCES orders(id),  -- add-on work split off an order (darning, dyeing)
+  self_checkin_id INTEGER                        -- customer typed their own details on the iPad
 );
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
@@ -136,7 +179,11 @@ CREATE TABLE IF NOT EXISTS order_items (
   unit         TEXT NOT NULL DEFAULT 'pc',
   unit_paise   INTEGER NOT NULL,
   amount_paise INTEGER NOT NULL,
-  note         TEXT NOT NULL DEFAULT ''
+  note         TEXT NOT NULL DEFAULT '',
+  care         TEXT NOT NULL DEFAULT '',          -- comma list of care codes: hand_wash, bleed_risk, hard_starch, sanitize, mto
+  state        TEXT NOT NULL DEFAULT 'with_us' CHECK (state IN ('with_us','held','delivered')),
+  held_reason  TEXT NOT NULL DEFAULT '',          -- e.g. "tear — customer deciding on darning"
+  delivered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 
@@ -148,6 +195,9 @@ CREATE TABLE IF NOT EXISTS payments (
   amount_paise INTEGER NOT NULL,
   mode        TEXT NOT NULL CHECK (mode IN ('gpay','vyapaar','cash','phonepe','paytm','credit','other')),
   ref         TEXT NOT NULL DEFAULT '',
+  tendered_paise INTEGER,                    -- cash handed over (e.g. ₹500 note)
+  change_paise   INTEGER NOT NULL DEFAULT 0, -- change given back
+  extra_paise    INTEGER NOT NULL DEFAULT 0, -- "keep the change": paid over the bill
   taken_by    INTEGER REFERENCES staff(id),
   at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );

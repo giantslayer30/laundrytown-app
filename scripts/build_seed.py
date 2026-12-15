@@ -157,3 +157,18 @@ flagged = [c for c in customers if c["review"]]
 print(f"items={items} customers={len(customers)} flagged={len(flagged)} legacy_orders={orders} next_code=LT-{max(max_code,460)+1}")
 for c in flagged:
     print(f"  review: {c['name']} ({c['phone']}): {c['review']}")
+
+# ── Care options (appended) ──
+extra = [
+  ("wet_wash_ok", "Wet wash OK", "Silk/delicate, no colour bleed", 0, "item", 1, 1),
+  ("bleed_risk", "Colour bleed risk", "Wash alone / dry clean", 0, "item", 1, 2),
+  ("hand_wash", "Hand wash only", "Heavy handwork, zari, delicate net", 0, "item", 1, 3),
+  ("hard_starch", "Hard starch", "", 0, "item", 1, 4),
+  ("sanitize", "Sanitize wash", "", 0, "order", 1, 5),
+  ("mto", "MTO dip", "Needs hydro extractor — switch on when available", 0, "item", 0, 6),
+]
+with open(OUT, "a") as f:
+    for c in extra:
+        f.write("INSERT INTO care_options (code,label,hint,price_paise,per,active,sort) VALUES (%s);\n" % ",".join(q(v) for v in c))
+    f.write("INSERT INTO customer_prefs (customer_id,care,note) SELECT id,'sanitize','From Fabklean tag' FROM customers WHERE notes LIKE '%anitize%';\n")
+print("care options + prefs added")
