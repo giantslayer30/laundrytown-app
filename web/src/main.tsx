@@ -9,8 +9,9 @@ import { api, type Staff } from './api'
 import { Login } from './screens/Login'
 import { Counter } from './screens/Counter'
 import { Checkin } from './screens/Checkin'
+import { Orders } from './screens/Orders'
 
-type View = 'counter' | 'checkin'
+type View = 'counter' | 'orders' | 'checkin'
 
 function App() {
   const [me, setMe] = useState<Staff | null | undefined>(undefined)
@@ -29,13 +30,14 @@ function App() {
         <span class="brand">Laundry Town</span>
         <nav class="nav" aria-label="Main">
           <button aria-current={view === 'counter' ? 'page' : undefined} onClick={() => setView('counter')}>New order</button>
+          <button aria-current={view === 'orders' ? 'page' : undefined} onClick={() => setView('orders')}>Orders</button>
           <button onClick={() => setView('checkin')}>Customer check-in</button>
         </nav>
         <span class="spacer" />
         <span class="who">{me.name}</span>
         <button class="btn quiet" onClick={async () => { await api('/logout', { method: 'POST' }); setMe(null) }}>Sign out</button>
       </header>
-      <Counter me={me} />
+      {view === 'orders' ? <Orders me={me} /> : <Counter me={me} />}
     </div>
   )
 }

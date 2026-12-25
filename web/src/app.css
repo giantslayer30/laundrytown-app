@@ -116,3 +116,22 @@ textarea.input{padding:12px 16px;min-height:88px;resize:vertical}
 
 .chip .mini{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:inherit;font:700 20px/1 var(--font-tag)}
 .link{border:0;background:none;color:var(--ujala);font-weight:700;font-size:15px;min-height:32px;padding:0 4px}
+
+/* ── orders ── */
+.orders{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3);min-height:0}
+.orders .head{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.orders .head .input{flex:1 1 240px;width:auto}
+.order-scroll{flex:1;overflow-y:auto;min-height:0;padding-bottom:var(--space-4)}
+.when{font:700 24px/28px var(--font-tag);margin:var(--space-2) 0 8px}
+.when.late{color:var(--overdue)} .when.today{color:var(--today)} .when.ready{color:var(--ready)}
+.order-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.order-card{min-height:132px;border-radius:var(--radius-control);border:1px solid var(--rule);background:var(--tag);text-align:left;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.order-card .cust{font-weight:700;overflow-wrap:anywhere}
+.order-card .foot{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.pill.lights{background:var(--tag);border:1px solid var(--ink)} .pill.darks{background:var(--ink);color:#fff}
+.pill.working{background:#ecebfb;color:var(--ujala)}
+.big-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big-choice button{min-height:72px;border-radius:var(--radius-control);border:2px solid var(--rule);background:var(--tag);font-weight:700;font-size:18px}
+.big-choice button[aria-pressed=true]{border-color:var(--ujala);background:#ecebfb}
+.big-choice button.darks[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
+.btn.stage{min-height:72px;font-size:20px}

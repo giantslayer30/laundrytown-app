@@ -299,7 +299,7 @@ function CustomerSearch({ onPick, onNew, onCheckin }: { onPick: (id: number) => 
   )
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
   return (
     <div class="backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label={title}>

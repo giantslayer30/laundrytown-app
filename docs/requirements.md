@@ -20,3 +20,7 @@
 17. **Hotel Roopa billing**: calendar month (1st–30th/31st), paid on the 15th of next month. Owner-only info.
 18. **Roles — money is owner-only.** Staff never see revenue, month-wise totals, business billing/invoices, reports or settings (Fabklean shows these to everyone — fix). Staff see only: the bill of the order in front of them and their own collections today (for cash-up).
 19. **Receipt layout is adjustable (owner setting)** — 58 mm roll (384 dots wide). Each block has its own size: shop header, order code, items, **total**, **amount due**, **due date**, footer (S / M / L / XL), plus show/hide per block. Receipts are rendered as an image (not printer fonts) so ₹, bold, big numbers and Kannada all print correctly. Live preview while adjusting. Complaint: Fabklean prints the amounts too small (calculations are fine; keep the same rounding).
+
+## 25 Dec 2026 (Anvita)
+20. **No double entry** — nobody types an order in both Fabklean and the app. Owners load Fabklean's pending-orders CSV on the Orders screen (Load Fabklean sheet); loading it again refreshes dates and amounts and keeps the stage and sorting set here.
+21. **Sorting** — wash and fold / wash and iron orders are sorted into whites/lights and darks. Dry clean items are washed separately or hand washed; staff decide.

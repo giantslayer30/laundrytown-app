@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { publicOrderPage } from './public'
+import { importSheet } from './fabklean'
 
 type Env = { DB: D1Database; SETUP_CODE?: string }
 type Staff = { id: number; name: string; role: 'owner' | 'staff' | 'device' }
@@ -347,6 +348,15 @@ app.post('/api/orders', async (c) => {
   await db.batch(stmts)
   if (b.payment?.amount_paise > 0) await addPayment(db, order!, cust.id, b.payment, me.id)
   return c.json({ code, total_paise: total, public_token: undefined })
+})
+
+app.post('/api/import/fabklean', async (c) => {
+  const me = c.get('staff')
+  if (me.role !== 'owner') return bad('Only owners can load the Fabklean sheet', 403)
+  const b = await c.req.json<any>()
+  if (!Array.isArray(b.rows) || !b.rows.length) return bad('No orders found in that file')
+  if (b.rows.length > 2000) return bad('That file has more than 2,000 orders. Export only the pending ones.')
+  return c.json(await importSheet(c.env.DB, b.rows, me.id, { dry: b.dry !== false, close: Array.isArray(b.close) ? b.close.map(String) : [] }))
 })
 
 const STATUS = ['pickup', 'received', 'in_process', 'ready', 'delivered', 'cancelled']
