@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/o/*"] },
   "d1_databases": [
-    { "binding": "DB", "database_name": "laundrytown", "database_id": "REPLACE_AFTER_CREATE", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "laundrytown", "database_id": "7f2500ee-6d6a-4962-b297-2d359286f7e9", "migrations_dir": "migrations" }
   ],
   "observability": { "enabled": true }
 }
